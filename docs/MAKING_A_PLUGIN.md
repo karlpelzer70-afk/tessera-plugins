@@ -273,8 +273,8 @@ bench checks where it can:
 1. Make every part in `show()`, in `context.parent`; `on_state` and `on_tick` only paint what changed. The glass draws
    only the boxes that changed, and a saver stands there all night.
 2. Draw with theme roles as anywhere: a saver is always drawn in the dark look, white on black.
-3. Leave the moving to the screen (it moves the whole saver a millimetre every minute), unless the saver really moves
-   itself every minute; then say `moves: true`.
+3. Let it stand still, edge to edge: the screen no longer moves a saver against burn-in, and `moves` in the manifest
+   is read no more.
 4. A part a finger may tap without waking the screen is made with `ui::takes_taps`, and the manifest says `taps: true`.
    Keep such parts few and large (`ui::mm(10)` or more). Everything else wakes the screen.
 5. A key that changes a value of an entity (play and pause, mute, on and off) calls `tessera::wish()`, never an action
@@ -436,7 +436,7 @@ came along is offered to go as well.
 | What happens | Why | Fix |
 |---|---|---|
 | The build says "No tessera-plugin.yaml above ..." | The component is not in `components/<id>/` next to the manifest. | Keep the folder layout of the template. |
-| The build says the plugin wants another plugin API | `api:` in the manifest is newer than the screen's core. | Name the lowest API whose parts you use; the core offers plugin API 0.31 now (on Tessera's dev branch; the release has an older one until the next). Or update the screen's firmware. |
+| The build says the plugin wants another plugin API | `api:` in the manifest is newer than the screen's core. | Name the lowest API whose parts you use; the core offers plugin API 0.32 now (on Tessera's dev branch; the release has an older one until the next). Or update the screen's firmware. |
 | The build says a newer API "changed a name it may use" | `api:` is from before a minor that renamed something (0.4: `Plugin::on_tick` became `on_interval`). | Move the code to the new name and raise `api` ([FIRMWARE_API.md](FIRMWARE_API.md), "Versions"). |
 | `check.py` says a key "belongs to the core" or "opens the screen" | `plugin.yaml` sets something a plugin never sets, such as `wifi:` or `http_request:`. | Leave it to the core; data comes through a `fetch` ([LIMITS.md](LIMITS.md), "plugin.yaml"). |
 | `check.py` says "provides speaker, so it makes a speaker: with id: ts_speaker" | The plugin promises a feature it does not make, or gives it another id. | Give the component the feature's id. |

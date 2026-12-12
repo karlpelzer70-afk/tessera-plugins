@@ -134,10 +134,20 @@ BENCH_ACTIONS = '''    - action: render_settings
               if (a.x2 >= a.x1 && a.y2 >= a.y1 && (a.x1 < room.x1 - 1 || a.y1 < room.y1 - 1 || a.x2 > room.x2 + 1 || a.y2 > room.y2 + 1)) {{
                 ++n.outside; note("outside");
               }}
-              if (label && !text.empty() && lv_obj_get_style_text_opa(o, LV_PART_MAIN) >= LV_OPA_50 && lv_obj_get_style_opa(o, LV_PART_MAIN) >= LV_OPA_50)
-                n.parts.push_back({{o, a, true, text, own}});
-              else if (!label && lv_obj_get_style_bg_opa(o, LV_PART_MAIN) >= LV_OPA_50 && lv_obj_get_style_opa(o, LV_PART_MAIN) >= LV_OPA_50)
-                n.parts.push_back({{o, a, false, "", own}});
+              // What of it shows: a parent cuts what lies outside it (LVGL clips a child to its parent unless the parent
+              // lets it overflow), as the two halves of a split-flap card each show half of their digits.
+              lv_area_t seen = a;
+              for (lv_obj_t *p = lv_obj_get_parent(o); p && lv_obj_get_parent(p); p = lv_obj_get_parent(p)) {{
+                if (lv_obj_has_flag(p, LV_OBJ_FLAG_OVERFLOW_VISIBLE)) continue;
+                lv_area_t c; lv_obj_get_coords(p, &c);
+                seen.x1 = std::max(seen.x1, c.x1); seen.y1 = std::max(seen.y1, c.y1);
+                seen.x2 = std::min(seen.x2, c.x2); seen.y2 = std::min(seen.y2, c.y2);
+              }}
+              const bool shows = seen.x2 > seen.x1 && seen.y2 > seen.y1;
+              if (shows && label && !text.empty() && lv_obj_get_style_text_opa(o, LV_PART_MAIN) >= LV_OPA_50 && lv_obj_get_style_opa(o, LV_PART_MAIN) >= LV_OPA_50)
+                n.parts.push_back({{o, seen, true, text, own}});
+              else if (shows && !label && lv_obj_get_style_bg_opa(o, LV_PART_MAIN) >= LV_OPA_50 && lv_obj_get_style_opa(o, LV_PART_MAIN) >= LV_OPA_50)
+                n.parts.push_back({{o, seen, false, "", own}});
               if (label && !text.empty()) {{
                 const lv_font_t *face = lv_obj_get_style_text_font(o, LV_PART_MAIN);
                 // Lower than four fifths of its font's line: the letters are cut off at the top or the bottom.
@@ -320,7 +330,6 @@ SHOWN = re.compile(r'[^a-z0-9_.-]+')
 # VOLUME_MUTE 8, PREVIOUS_TRACK 16, NEXT_TRACK 32, VOLUME_STEP 1024, PLAY 16384.
 SAVER_PICTURE = 'step:'
 SAVER_SHOWN = re.compile(r'screensaver (plugin:\S+) \(\w+\) on the glass')
-SAVER_STILL_SECONDS = 120
 STEP_SAMPLES = {
     'clock': {'temperature': '21°', 'items': []},
     'media': {'entity': 'media_player.living_room', 'name': 'Living room', 'title': 'Evening Drive', 'artist': 'Nova Coast',
@@ -1334,25 +1343,6 @@ class Bench(run.Run):
         await self.pictures_settled()
         return await self.render('_saver', keep=False)
 
-    async def still(self, example, first):
-        """Two minutes later the saver must look otherwise: the screen moves a saver a little every minute (its drift),
-        and one that says it moves itself (`moves: true`) must do so; a saver that stands still marks the glass."""
-        kind = example['kind']
-        await self.call('render_time', epoch=self.now + SAVER_STILL_SECONDS)
-        await asyncio.sleep(2.2)   # its tick, and the drift's
-        later = await self.render('_saver-later', keep=False)
-        await self.call('render_time', epoch=self.now)
-        if later.tobytes() != first.tobytes():
-            return
-        if kind['moves']:
-            why = ('the manifest says moves: true, so the screen leaves it where it draws: move it yourself in on_tick '
-                   '(a minute at a time is enough), or leave moves out and the screen moves it')
-        else:
-            why = ('the screen\'s drift did not move it: make every part in SaverContext::parent, the stage the screen '
-                   'moves')
-        self.find('warning', f'saver {example["name"]}', f'it stands still: {SAVER_STILL_SECONDS // 60} minutes later every '
-                  f'pixel is the same, which marks the glass over the hours of a night; {why}')
-
     async def savers(self, app):
         """Every screensaver of the plugin (plugin API 0.14) in standby, with preview.yaml's data of its step (or the
         step's sample), on the screen light and dark (the saver itself is drawn dark in both): its picture, the audit
@@ -1393,8 +1383,6 @@ class Bench(run.Run):
                 image.save(self.out / file)
                 item[theme] = file
                 self.faults(await self.audit(saver=True), f'saver {example["name"]}, {theme} screen')
-                if theme == 'light':
-                    await self.still(example, image)
             if item.get('light') or item.get('dark'):
                 view['savers'].append(item)
         self.saver_shown = None

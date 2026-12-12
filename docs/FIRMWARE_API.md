@@ -1,4 +1,4 @@
-# The firmware API (plugin API 0.31)
+# The firmware API (plugin API 0.32)
 
 A plugin's code runs on the screen as an ESPHome component. It talks to Tessera's core through one header:
 
@@ -9,8 +9,8 @@ A plugin's code runs on the screen as an ESPHome component. It talks to Tessera'
 The header lives in the Tessera repository at `components/smart_display/plugin_api.h`; it is the reference, and this
 page explains it. Everything is in namespace `tessera`.
 
-A manifest names the plugin API it was written for: `api: "0.8"`, or `"0.9"` up to `"0.31"` for the parts those
-brought; the plugin API 0.31 is the one the core offers now (on Tessera's dev branch; the release has 0.29 until the next). Which cores a plugin builds on is under "Versions" at the end of this page.
+A manifest names the plugin API it was written for: `api: "0.8"`, or `"0.9"` up to `"0.32"` for the parts those
+brought; the plugin API 0.32 is the one the core offers now (on Tessera's dev branch; the release has 0.31 until the next). Which cores a plugin builds on is under "Versions" at the end of this page.
 
 A plugin adds to the screen in a few kinds of parts: tiles on a page, cards over the page, tap actions for Tessera's own
 tiles, items in the top bar, rows on the settings page, (0.14) screensavers, which the screen shows over the whole
@@ -44,7 +44,6 @@ async def to_code(config):
   sentence when not;
 - hands the C++ object the plugin's id and version (`plugin_id()`, `plugin_version()`);
 - hands it each tile's `memory` from the manifest, which the screen counts in its layout budget;
-- tells it which of its screensavers move themselves (`moves: true` in the manifest's `savers`, 0.14);
 - hands it the texts of `translations/<language>.json`, part `screen`, in the language the screen is built in, with
   English for every key that language lacks (`text("key")`).
 
@@ -407,6 +406,14 @@ right, read again every second while the page shows: a test that runs, a countdo
 lights the row in the accent while `running` says so, the way a row that asks is lit; a tap on it is yours to
 stop what runs.
 
+Since 0.32 a `choice` whose words do not fit side by side in its row shows its word there, and a tap shows them all to
+choose from, the chosen one marked (before, a tap took the next). `page.group(title)` puts the rows after it in a card of
+their own, under `title` when the page has more than one card, as Standby and Night stand apart on Tessera's own
+Standby & night; the first rows need no group, and a group without a title only stands apart. `page.summary` says what
+the plugin's row in the list of plugins shows under its name ("Wake word on"), read whenever that row is drawn; without
+it the row follows the rule of every page: a number, a time and a choice by their values, a switch by its name while it
+is on, in the order of the rows.
+
 ```cpp
 page.action(text("tone"), "\U000F0387", [this] { tone_ ? stop() : play_tone(); }, nullptr,
             [this]() -> std::string { return tone_ ? text("playing") : ""; })
@@ -644,7 +651,7 @@ add_saver("dial", tessera::SaverStep::CLOCK, []() { return new Dial(); });   // 
 | `on_hold()` (0.14) | A finger held on such a part for a second and a half (as volume down held mutes on Tessera's own player). `tap_point()` says where. |
 | `SaverContext` (0.14) | `parent` (the whole glass: everything goes in here), `width` and `height` (the glass in pixels), `step`, `level` (the backlight in percent, the standby or the night level, never 0), `night` (the night levels hold now: a face may go darker still) and `options` (the person's options of the saver; valid during `show()` only, copy what you keep). |
 | `ui::takes_taps(part)` (0.14) | A part a finger may tap without waking the screen: its taps go to `on_tap`, a hold to `on_hold`. Call it in `show()`, for a saver of the manifest's `taps: true` (the screen refuses it for any other, and logs why). |
-| `tessera::drift(epoch)` (0.14) | Where Tessera's slow circle against burn-in stands this minute, an offset of at most a millimetre. For a saver of `moves: true` that moves only some of its parts. |
+| `tessera::drift(epoch)` (0.14) | Always `{0, 0}`: the screen no longer moves a saver against burn-in. Kept so a plugin that calls it still builds. |
 | manifest `backdrop: true` (0.14) | A face of the music or the photos gets the step's own picture under it, over the whole glass: the cover, or the photo, moving slowly when the person chose Motion: Slow (a pixel every 1.5 s; the 10-inch screens keep it still). The saver's glass is clear and it draws only what goes over the picture; it needs no `step:` place for it. The way to make a slideshow face (the `photo_clock` plugin). |
 | `tessera::wish(entity, field, value)` (0.14) | A value a finger changed (`Wish::PLAYING` "1" or "0", `Wish::MUTED` "1" or "0", `Wish::ON_OFF` "on" or "off"): it shows at once and Home Assistant squares it. False when it was not sent. |
 | `"step:"` (0.17) | The address of the step's own picture for `ui::set_picture`: the cover of the music on the glass, the photo of the photos step. A plugin of 0.14 to 0.16 names it `step:`, which every app still reads. |
@@ -659,11 +666,9 @@ it comes to `on_state`, so the saver paints it in place. A saver has no `on_them
 as little light as it can: every role gives its dark value in every call of a saver (`theme::INK` is white, `CARD` a
 dark grey). Draw with roles as anywhere else; a light block over the whole glass defeats the point.
 
-**It moves, or the screen moves it.** A saver stands on the glass for hours, so nothing of it may stand still on the
-same pixels. The screen moves the whole saver up to a millimetre every minute, along a slow circle, the way Tessera's
-own clock faces move. A saver that moves itself (a clock that turns, a picture that changes every minute) says so with
-`moves: true` in the manifest, and the screen leaves it where it draws. Say it only when the saver really moves: the
-bench photographs every saver twice, two minutes apart, and warns when the two are the same.
+**It stands still, edge to edge.** The screen draws a saver at 0,0 over the whole glass and leaves it there, as
+Tessera's own clock faces stand in the middle: no screen Tessera supports burns in. (Up to plugin API 0.32 the screen
+moved a saver a millimetre every minute; `moves` in the manifest is still accepted and read no more.)
 
 **Taps.** Nothing of a saver takes a tap unless it is made with `ui::takes_taps`, and only a saver of the manifest's
 `taps: true` makes such parts. A tap on such a part goes through the touch guard every key of the screen passes, comes
@@ -1122,7 +1127,7 @@ readout by it, so the pictures, a video and whatever reads the frames all stand 
 
 ## Versions
 
-A manifest names the plugin API it was written for: `api: "0.8"` up to `"0.31"`; the plugin API 0.31 is the one the core offers now (on Tessera's dev branch; the release has 0.29 until the next). When a
+A manifest names the plugin API it was written for: `api: "0.8"` up to `"0.32"`; the plugin API 0.32 is the one the core offers now (on Tessera's dev branch; the release has 0.31 until the next). When a
 screen is built, `smart_display.register_plugin()` compares it with the core's and stops the build with one sentence
 when it does not fit. A plugin fits a core when all three hold:
 
@@ -1187,6 +1192,7 @@ brought:
 | 0.29 | The clocks' digits: `Font::DIGITS_LARGE` and `Font::DIGITS_PAGE`, a clock as large as its tile at no cost in flash. A sound louder than the screen: `tessera::audio::raise_volume` and `restore_volume`. And a fix: a tile renamed in the editor is made again, so `TileContext::name` is the new name (before, it kept the old one until something else of the tile changed). `tools/check.py` refuses the new parts in a plugin of an older `api`. |
 | 0.30 | A line that rolls: `ui::marquee(label, on)`, a text too long for its line rolls by as on Tessera's own cards. `tools/check.py` refuses it in a plugin of an older `api`. |
 | 0.31 | Values a finger changes on tiles, cards and popups: `tessera::wish` shows its value in the `on_state` of every plugin tile that hears of the entity, of its open card and of its popup (`Popup::on_state`, new), and knows ten more fields (`SHUFFLE`, `REPEAT`, `VOLUME`, `OPTION`, `NUMBER`, `TEMPERATURE`, `HVAC_MODE`, `FAN_MODE`, `SWING_MODE`, `HUMIDIFIER_MODE`); `tap_repeats()` of a tile, a card and a popup, for keys that take fast taps; `ui::takes_taps` on them, for a key that lights by itself. `tools/check.py` refuses the new fields in a plugin of an older `api`. |
+| 0.32 | The settings page: a `choice` too wide for its row shows its word and a tap shows all its words to choose from; `page.group(title)` for rows in a card of their own; `page.summary` for what the plugin's row says in the list of plugins. |
 
 A minor of the app's or the manifest's side only still counts: a plugin that uses what it brought needs an app that
 knows it ([MANIFEST.md](MANIFEST.md), "Which minor brought a field").
